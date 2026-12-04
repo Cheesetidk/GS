@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Gunsaw</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0b0d;color:#e8e8ea;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+  #loader{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
+  #loader h1{margin:0;font-size:1.6rem;font-weight:600;letter-spacing:.04em}
+  .bar{width:min(420px,80vw);height:8px;background:#26262b;border-radius:99px;overflow:hidden}
+  .bar>div{height:100%;width:0;background:#e8e8ea;transition:width .15s}
+  #status{font-size:.9rem;opacity:.7}
+  #err{color:#ff7b7b;max-width:520px;display:none;font-size:.9rem}
+  button{background:#e8e8ea;color:#0b0b0d;border:0;border-radius:8px;padding:10px 18px;font-size:.95rem;cursor:pointer;display:none}
+  iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:none;background:#000}
+</style>
+</head>
+<body>
+<div id="loader">
+  <h1>Gunsaw</h1>
+  <div class="bar"><div id="fill"></div></div>
+  <div id="status">Starting…</div>
+  <div id="err"></div>
+  <button id="retry">Retry</button>
+</div>
+<iframe id="game" allow="autoplay; fullscreen; gamepad; pointer-lock; clipboard-write; accelerometer; gyroscope" allowfullscreen></iframe>
+
+<script>
+(function () {
+  // Edit these if you rename the files or change the number of parts.
+  var BASE = "Gunsaw-single.html.part";
+  var PART_COUNT = 13;
+
+  var fill = document.getElementById("fill");
+  var statusEl = document.getElementById("status");
+  var errEl = document.getElementById("err");
+  var retryBtn = document.getElementById("retry");
+  var frame = document.getElementById("game");
+  var loader = document.getElementById("loader");
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+  async function fetchPart(url, onBytes) {
+    var res = await fetch(url);
+    if (!res.ok) throw new Error(url + " returned HTTP " + res.status);
+    var chunks = [];
+    if (res.body && res.body.getReader) {
+      var reader = res.body.getReader();
+      while (true) {
+        var r = await reader.read();
+        if (r.done) break;
+        chunks.push(r.value);
+        onBytes(r.value.length);
+      }
+    } else {
+      var buf = await res.arrayBuffer();
+      chunks.push(new Uint8Array(buf));
+      onBytes(buf.byteLength);
+    }
+    return new Blob(chunks);
+  }
+
+  async function start() {
+    errEl.style.display = "none";
+    retryBtn.style.display = "none";
+    fill.style.width = "0";
+    statusEl.textContent = "Loading game files…";
+    try {
+      var blobs = [];
+      var loaded = 0;
+      for (var i = 1; i <= PART_COUNT; i++) {
+        statusEl.textContent = "Downloading part " + i + " of " + PART_COUNT + "…";
+        var base = (i - 1) / PART_COUNT;
+        var got = 0;
+        var blob = await fetchPart(BASE + pad(i), function (n) {
+          got += n; loaded += n;
+          // Parts are ~25 MB each, so estimate in-part progress.
+          var frac = Math.min(got / 25165824, 1);
+          fill.style.width = ((base + frac / PART_COUNT) * 100).toFixed(1) + "%";
+        });
+        blobs.push(blob);
+      }
+      statusEl.textContent = "Starting game…";
+      fill.style.width = "100%";
+      var html = new Blob(blobs, { type: "text/html" });
+      frame.onload = function () {
+        loader.style.display = "none";
+        frame.style.display = "block";
+        try { frame.contentWindow.focus(); } catch (e) {}
+      };
+      frame.src = URL.createObjectURL(html);
+    } catch (e) {
+      console.error(e);
+      statusEl.textContent = "Couldn't load the game.";
+      errEl.textContent = String(e && e.message || e);
+      errEl.style.display = "block";
+      retryBtn.style.display = "inline-block";
+    }
+  }
+
+  retryBtn.onclick = start;
+  start();
+})();
+</script>
+</body>
+</html>
